@@ -2,7 +2,7 @@
 # Kol Torah — System Architecture
 
 **Status:** Draft for review
-**Last updated:** 2026-08-06
+**Last updated:** 2026-11-15
 
 ---
 
@@ -22,6 +22,7 @@ them changes, re-read the sections it touches.
 | G7 | Hot reload during development                                                    | Vite dev server + Django autoreload, source bind-mounted |
 | G8 | Local environment closely resembles cloud deployment                             | Same containers, same routing topology, local edge proxy |
 | G9 | No server management in the cloud                                                | Managed container runtime, managed Postgres              |
+| G10 | Never show or link a lesson its source no longer has                           | Backend filters `lesson_unavailability`; purge on marking |
 
 ---
 
@@ -112,6 +113,29 @@ the backend, and images go through the CDN or a dedicated service.
 - Enforces authorization on every endpoint, independent of what the frontend
   chose to render.
 - Purges CDN paths when content changes.
+- Never serves a lesson that has a `lesson_unavailability` row (G10, below).
+
+### Lessons whose source is gone (G10)
+
+Kol Torah does not serve audio. Every lesson points the user to its original source, so
+a lesson whose source no longer has it is a broken lesson, even though the pipeline
+still holds its audio and analysis. The data pipeline records this as a row in
+`lesson_unavailability` (`data-pipelines/documents/database-schema.md` §3.7). Today
+that means a source that replaced the file in place (`source_url_reused`); a periodic
+check for deleted YouTube videos and missing files is planned and writes to the same
+table.
+
+- **The backend excludes these lessons everywhere:** lesson pages, series listings,
+  search results and sitemaps. Filter in one shared queryset, not per endpoint, so a
+  new endpoint can't forget it. A lesson URL that is now unavailable returns 410 Gone,
+  not 404, so search engines drop it.
+- **The SSR tier needs no rule of its own.** It never sees these lessons, which keeps
+  the rule in the tier that owns the data (G2).
+- **The row is written by the pipeline, not by Django,** so the backend's
+  purge-on-change doesn't fire for it. Until that is wired up (§10), a page that is
+  already cached keeps showing the lesson until its TTL expires. That is the upper
+  bound on how long a broken link can stay visible, and one reason to keep public
+  TTLs modest.
 
 ---
 
@@ -390,6 +414,13 @@ These are the invariants that keep G2 intact. Enforce them in CI, not by memory.
 ---
 
 ## 10. Open decisions
+
+- **CDN purge for pipeline-side changes.** The pipeline writes to the database
+  directly, so changes it makes (a lesson marked unavailable, newly discovered
+  lessons) don't trigger the backend's purge. Options: the backend polls for
+  `lesson_unavailability` rows newer than its last purge; the pipeline calls a backend
+  purge endpoint after a run; or rely on TTL expiry alone. Polling keeps the pipeline
+  unaware of the web tier and is the likely choice.
 
 - **Admin rendering mode.** Recommendation: render `/admin/*` client-side
   (`ssr: false` for that route branch) within the same app. It is behind login,
