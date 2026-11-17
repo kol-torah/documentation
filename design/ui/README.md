@@ -1,3 +1,5 @@
+> Public-site update (2026-11-17): see [the current public-site design](../public-site/README.md) and [phase-one scope](../../product-management/phase-1-scope.md). This earlier bundle is retained as history and for any existing internal-tool usage; it is not the current public-site specification.
+
 # Handoff: Kol Torah — visual design system (direction 6b)
 
 ## Overview
